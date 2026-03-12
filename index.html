@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>eBird Wrapped Lite</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;700;800&family=Space+Grotesk:wght@400;500;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="progress-shell"><div id="scrollProgress"></div></div>
+
+    <div class="birdfield" id="birdfield" aria-hidden="true">
+      <span class="bird" data-speed="1.1">🕊️</span>
+      <span class="bird" data-speed="0.9">🦆</span>
+      <span class="bird" data-speed="1.3">🦅</span>
+      <span class="bird" data-speed="0.8">🐦</span>
+      <span class="bird" data-speed="1.05">🪶</span>
+      <span class="bird" data-speed="0.95">🕊️</span>
+      <span class="bird" data-speed="1.2">🦉</span>
+    </div>
+
+    <header class="hero">
+      <p class="eyebrow">eBird Wrapped Lite</p>
+      <h1>Turn your birding logs into a scroll story.</h1>
+      <p>
+        Upload your eBird export CSV, choose a year, and explore migration pulses,
+        streaks, rarity, geography, and lifetime comparisons.
+      </p>
+      <div class="controls">
+        <label class="upload-btn">
+          <input id="csvInput" type="file" accept=".csv,text/csv" />
+          Upload CSV
+        </label>
+        <button id="loadSampleBtn" type="button">Load Demo CSV</button>
+        <button id="audioToggle" type="button">Play Ambient</button>
+      </div>
+
+      <div class="select-row">
+        <label for="yearSelect">Year</label>
+        <select id="yearSelect"></select>
+      </div>
+
+      <p class="status" id="status">Initializing...</p>
+    </header>
+
+    <main class="story-root" id="storyRoot"></main>
+
+    <section class="api-panel">
+      <h2>Optional eBird API Enrichment</h2>
+      <p>
+        CSV mode is fully supported for this demo. Add an API key to test live eBird
+        region integration.
+      </p>
+      <div class="api-form">
+        <input id="ebirdApiKey" type="password" placeholder="eBird API key" />
+        <input id="ebirdRegion" type="text" placeholder="Region (e.g. US-TX)" />
+        <button id="apiFetchBtn" type="button">Fetch Region Species Count</button>
+      </div>
+      <p class="status" id="apiResult">No API call yet.</p>
+    </section>
+
+    <footer class="footer">
+      <p>
+        Audio is generated procedurally in-app (no copyrighted track files). Designed
+        for mobile-first deployment on Vercel.
+      </p>
+    </footer>
+
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>

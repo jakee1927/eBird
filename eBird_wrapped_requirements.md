@@ -1,0 +1,29 @@
+Requirements:
+
+- Must use API for the [eBird](https://ebird.org/home)  
+  - The first iteration can use the CSV download of the user’s exported data that they requested manually  
+- Mobile first design  
+- Vercel hosting  
+- Royalty free music  
+- Engaging and sciencey bird graphics that help to show the numbers  
+- Flowing graphics, almost like a video  
+  - The graphics move as the user scrolls vertically, like how animations are played on the Apple website  
+  - Lots of bird graphics, creative and cool colors, birds all around the page, etc.  
+- Lots of different interpretations and displays of data  
+  - Fun facts  
+  - The number of birds user spotted in total  
+    - Birds per month, average birds per day, etc.  
+  - Each heading has a fun name, not just “birds per day”  
+  - How many birds in a given state  
+  - Longest streak  
+  - Distance traveled  
+  - Most frequented place  
+  - How many ducks, raptors, etc. Break it into families of birds.  
+  - Person you share the most lists with  
+  - Which day did you find the most birds  
+  - What is the *rarest* bird you saw this year, and what does that mean for the user?  
+  - What birds were found in specific countries  
+  - Day of the week that was most frequently birded  
+  - Most checklists used in a single day  
+- If possible, compare user’s data to **all** user’s data  
+  - Top X.X% of users for observations, check lists, etc.
