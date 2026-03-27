@@ -1,56 +1,50 @@
 # eBird Wrapped Lite
 
-Mobile-first web demo that turns an eBird export CSV into a Spotify Wrapped-style scroll story.
+Mobile-first web app that turns an eBird export CSV into a swipeable, one-stat-at-a-time wrapped experience.
 
-## What it includes
+## UI changes now included
 
-- Scroll-animated, card-based wrapped experience for mobile and desktop
-- CSV-first analytics pipeline using your local export file
-- Metrics requested in `eBird_wrapped_requirements.md`, including:
-  - total species, checklists, individuals, birding days
-  - birds per month and average birds per day
-  - state/province and country breakdowns
-  - longest streak and highest-activity day
-  - total distance traveled
-  - most frequented place
-  - ducks/raptors/etc family buckets (name-based grouping)
-  - social birding stats with best-effort collaborator extraction from comments
-  - rarest bird this year (personal rarity score)
-  - selected-year vs lifetime comparisons
-- Optional eBird API enrichment panel (`spplist` endpoint by region)
-- Procedural ambient audio generated in-app (royalty-free)
+- Fully opaque UI surfaces for readability (no transparent cards/overlays)
+- New color system with high contrast and cleaner spacing
+- One stat per slide for simple, fast scanning
+- Short labels and reduced copy
+
+## Libraries used
+
+- `Swiper.js` for clean swipe navigation between stat slides
+- `CountUp.js` for animated numeric stats
+
+Both are loaded via CDN in `index.html`.
+
+## What it computes
+
+- species, checklists, individuals, distance
+- monthly peak, streak, best day
+- top state, top country, top location
+- top bird group, rarest bird
+- shared checklist and collaborator signal
+- selected-year vs lifetime share
 
 ## Files
 
-- `index.html`: app shell and sections
-- `styles.css`: mobile-first visual design and scroll styling
-- `app.js`: rendering, interactions, animations, optional API calls
+- `index.html`: app shell + CDN library includes
+- `styles.css`: new opaque theme and slide styles
+- `app.js`: slide rendering, Swiper/CountUp integration, interactions
 - `analytics.mjs`: CSV parser + analytics engine
 - `MyEBirdData.csv`: local demo/testing dataset
-- `debug-run.mjs`: quick node sanity check script
+- `debug-run.mjs`: terminal analytics sanity check
+- `vercel.json`: static routing
 
-## Run locally
-
-Use any static web server from this directory. Example:
+## Run
 
 ```bash
 python3 -m http.server 4173
 ```
 
-Then open `http://localhost:4173`.
+Open `http://localhost:4173`.
 
-## Debug analytics in terminal
-
-```bash
-node debug-run.mjs
-```
-
-## Deploy to Vercel
-
-This is a static app. From the project root:
+## Deploy
 
 ```bash
 vercel
 ```
-
-`vercel.json` is included for static routing fallback.

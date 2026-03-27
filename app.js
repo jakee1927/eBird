@@ -1,11 +1,10 @@
 import {
   computeWrapped,
-  formatDistanceKm,
   formatNumber,
-  formatPercent,
   parseCsv
 } from './analytics.mjs';
 
+/* ===== State ===== */
 const state = {
   rows: [],
   wrapped: null,
@@ -13,253 +12,345 @@ const state = {
   audioStarted: false,
   audioContext: null,
   oscillatorNodes: [],
-  scrollObserver: null
+  swiper: null,
+  totalSlides: 0,
+  particles: [],
+  animationFrame: null
 };
 
+/* ===== DOM refs ===== */
 const dom = {
   fileInput: document.getElementById('csvInput'),
   yearSelect: document.getElementById('yearSelect'),
   loadSampleBtn: document.getElementById('loadSampleBtn'),
   status: document.getElementById('status'),
   story: document.getElementById('storyRoot'),
-  progressBar: document.getElementById('scrollProgress'),
-  birdfield: document.getElementById('birdfield'),
+  storyMain: document.getElementById('storyMain'),
   audioToggle: document.getElementById('audioToggle'),
+  audioIcon: document.getElementById('audioIcon'),
   apiKeyInput: document.getElementById('ebirdApiKey'),
   apiRegionInput: document.getElementById('ebirdRegion'),
   apiFetchBtn: document.getElementById('apiFetchBtn'),
-  apiResult: document.getElementById('apiResult')
+  apiResult: document.getElementById('apiResult'),
+  apiToggleBtn: document.getElementById('apiToggleBtn'),
+  apiPanel: document.getElementById('apiPanel'),
+  apiBody: document.getElementById('apiBody'),
+  progressFill: document.getElementById('progressFill'),
+  slideCounter: document.getElementById('slideCounter'),
+  canvas: document.getElementById('particleCanvas'),
+  birdFlock: document.getElementById('birdFlock')
 };
 
+/* ===== Utility ===== */
 function setStatus(message, isError = false) {
   dom.status.textContent = message;
   dom.status.classList.toggle('error', Boolean(isError));
 }
 
-function templateCard(id, kicker, title, body, rightHtml = '') {
-  return `
-    <section class="story-card" id="${id}">
-      <div class="card-main">
-        <p class="kicker">${kicker}</p>
-        <h2>${title}</h2>
-        <p>${body}</p>
-      </div>
-      <div class="card-aside">${rightHtml}</div>
-    </section>
-  `;
+function safeHtml(value) {
+  return String(value || '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
 }
 
-function chartBars(items, getValue, formatter = (v) => formatNumber(v), maxBars = 12) {
-  if (!items.length) {
-    return '<p class="muted">No data yet.</p>';
-  }
-
-  const selected = items.slice(0, maxBars);
-  const max = Math.max(...selected.map(getValue), 1);
-
-  return `
-    <div class="bars">${selected
-      .map((item) => {
-        const value = getValue(item);
-        const pct = Math.max(2, (value / max) * 100);
-        return `
-          <div class="bar-row">
-            <span>${item.label}</span>
-            <div class="bar-track"><div class="bar-fill" style="width:${pct}%"></div></div>
-            <b>${formatter(value)}</b>
-          </div>
-        `;
-      })
-      .join('')}</div>
-  `;
+function countSpan(value, decimals = 0) {
+  const numeric = Number(value || 0);
+  return `<span class="countup" data-count="${numeric}" data-decimals="${decimals}">${formatNumber(numeric, decimals)}</span>`;
 }
 
+/* ===== Bird SVG for slide decoration ===== */
+const BIRD_DECO_SVG = `<svg class="slide-bird-deco" viewBox="0 0 80 40" fill="currentColor"><path d="M0 20 Q20 0 40 20 Q60 0 80 20 Q60 10 40 20 Q20 10 0 20Z"/></svg>`;
+
+/* ===== Monthly chart builder ===== */
+const MONTH_LABELS = ['J','F','M','A','M','J','J','A','S','O','N','D'];
+
+function monthlyChartHtml(monthly) {
+  const maxSpecies = Math.max(...monthly.map(m => m.species), 1);
+  const bars = monthly.map((m, i) => {
+    const pct = Math.max((m.species / maxSpecies) * 100, 4);
+    return `<div class="month-bar-wrap">
+      <div class="month-bar" style="height:${pct}%"></div>
+      <span class="month-label">${MONTH_LABELS[i]}</span>
+    </div>`;
+  }).join('');
+  return `<div class="monthly-chart">${bars}</div>`;
+}
+
+/* ===== Slide builders ===== */
+function textSlide({ index, kicker, title, value, sub = '', list = [], extra = '' }) {
+  const tone = (index % 10) + 1;
+  return `
+    <section class="swiper-slide stat-slide tone-${tone}">
+      ${BIRD_DECO_SVG}
+      <p class="stat-kicker">${safeHtml(kicker)}</p>
+      <h2 class="stat-title">${safeHtml(title)}</h2>
+      <p class="stat-value">${safeHtml(value)}</p>
+      ${sub ? `<p class="stat-sub">${safeHtml(sub)}</p>` : ''}
+      ${list.length ? `<ul class="stat-list">${list.map(item => `<li>${safeHtml(item)}</li>`).join('')}</ul>` : ''}
+      ${extra}
+    </section>`;
+}
+
+function countSlide({ index, kicker, title, value, decimals = 0, unit = '', sub = '', extra = '' }) {
+  const tone = (index % 10) + 1;
+  return `
+    <section class="swiper-slide stat-slide tone-${tone}">
+      ${BIRD_DECO_SVG}
+      <p class="stat-kicker">${safeHtml(kicker)}</p>
+      <h2 class="stat-title">${safeHtml(title)}</h2>
+      <p class="stat-value">${countSpan(value, decimals)}${unit ? `<span class="stat-unit">${safeHtml(unit)}</span>` : ''}</p>
+      ${sub ? `<p class="stat-sub">${safeHtml(sub)}</p>` : ''}
+      ${extra}
+    </section>`;
+}
+
+/* ===== Year dropdown ===== */
 function updateYearOptions(years, selectedYear) {
   dom.yearSelect.innerHTML = years
-    .map(
-      (year) =>
-        `<option value="${year}" ${year === selectedYear ? 'selected' : ''}>${year}</option>`
-    )
+    .map(y => `<option value="${y}" ${y === selectedYear ? 'selected' : ''}>${y}</option>`)
     .join('');
 }
 
-function renderWrapped(wrapped) {
-  const monthlyBars = chartBars(
-    wrapped.monthly.map((month) => ({ label: month.month, ...month })),
-    (item) => item.species,
-    (value) => `${value} spp`
-  );
+/* ===== CountUp animation ===== */
+function animateCountups(slideElement) {
+  const nodes = Array.from(slideElement.querySelectorAll('.countup'));
+  const CountUpCtor = window.countUp && window.countUp.CountUp;
 
-  const stateBars = chartBars(
-    wrapped.topStates.map((item) => ({ label: item.stateProvince, ...item })),
-    (item) => item.checklists,
-    (value) => `${value} lists`,
-    8
-  );
+  nodes.forEach((node) => {
+    if (node.dataset.animated === '1') return;
+    const value = Number(node.dataset.count || '0');
+    const decimals = Number(node.dataset.decimals || '0');
 
-  const familyBars = chartBars(
-    wrapped.familyBuckets.map((item) => ({ label: item.group, ...item })),
-    (item) => item.sightings,
-    (value) => `${value} list hits`,
-    8
-  );
-
-  const countryChips = wrapped.topCountries
-    .map(
-      (country) => `
-      <div class="chip">
-        <span>${country.countryName}</span>
-        <b>${country.checklists} lists</b>
-      </div>
-    `
-    )
-    .join('');
-
-  const lifetimeDelta = `
-    <div class="delta-grid">
-      <div><span>Checklist Share</span><b>${formatPercent(
-        wrapped.comparisons.checklistShare
-      )}</b></div>
-      <div><span>Bird Count Share</span><b>${formatPercent(
-        wrapped.comparisons.individualShare
-      )}</b></div>
-      <div><span>Distance Share</span><b>${formatPercent(
-        wrapped.comparisons.distanceShare
-      )}</b></div>
-      <div><span>Year Rank (checklists)</span><b>${wrapped.comparisons.checklistPercentile
-        ? `Top ${formatPercent(wrapped.comparisons.checklistPercentile)}`
-        : 'N/A'}</b></div>
-    </div>
-  `;
-
-  const rareBirdHtml = wrapped.rarestSpecies
-    ? `
-      <div class="rare-panel">
-        <h3>${wrapped.rarestSpecies.commonName}</h3>
-        <p><i>${wrapped.rarestSpecies.scientificName}</i></p>
-        <p>${wrapped.rarestSpecies.interpretation}</p>
-      </div>
-    `
-    : '<p class="muted">No rarity signal found for the selected year.</p>';
-
-  const bestLocation = wrapped.mostFrequentLocation
-    ? `
-      <div class="location-stat">
-        <h3>${wrapped.mostFrequentLocation.location}</h3>
-        <p>${formatNumber(wrapped.mostFrequentLocation.checklists)} checklists</p>
-        <p>${formatNumber(wrapped.mostFrequentLocation.species)} species there</p>
-      </div>
-    `
-    : '<p class="muted">No frequent location identified.</p>';
-
-  const weekdayName = wrapped.topWeekDay ? wrapped.topWeekDay.dayName : 'N/A';
-
-  dom.story.innerHTML = `
-    ${templateCard(
-      'card-overview',
-      `${wrapped.selectedYear} Flight Log`,
-      `${formatNumber(wrapped.totals.species)} species. ${formatNumber(
-        wrapped.totals.checklists
-      )} checklists.`,
-      `You logged ${formatNumber(
-        wrapped.totals.individuals
-      )} birds across ${formatDistanceKm(wrapped.totals.distanceKm)} in ${wrapped.totals.birdDays} birding days.`,
-      `<div class="stat-grid"><div><span>Avg birds/day</span><b>${formatNumber(
-        wrapped.totals.avgBirdsPerDay,
-        1
-      )}</b></div><div><span>Birding day</span><b>${weekdayName}</b></div></div>`
-    )}
-
-    ${templateCard(
-      'card-seasonality',
-      'Seasonal Pulse',
-      'Your species curve by month. Watch how spring and migration seasons shape your year.',
-      monthlyBars
-    )}
-
-    ${templateCard(
-      'card-streak',
-      'Streak Engine',
-      wrapped.streak.length
-        ? `Longest birding streak: ${wrapped.streak.length} days (${wrapped.streak.startDateLabel} to ${wrapped.streak.endDateLabel}).`
-        : 'No streak detected in this year.',
-      `<div class="stat-grid"><div><span>Best bird day</span><b>${wrapped.bestBirdDay.dateLabel || 'N/A'}</b></div><div><span>Species that day</span><b>${formatNumber(
-        wrapped.bestBirdDay.species
-      )}</b></div><div><span>Most lists in one day</span><b>${formatNumber(
-        wrapped.mostChecklistsDay.checklists
-      )}</b></div></div>`
-    )}
-
-    ${templateCard(
-      'card-map',
-      'Ground Coverage',
-      'States and provinces where your checklists were concentrated.',
-      stateBars
-    )}
-
-    ${templateCard(
-      'card-countries',
-      'Passport of Birds',
-      'Country-level breakdown of where you observed birds this year.',
-      `<div class="chips">${countryChips}</div>`
-    )}
-
-    ${templateCard(
-      'card-location',
-      'Home Turf',
-      'Your most frequented location and why it became your anchor hotspot.',
-      bestLocation
-    )}
-
-    ${templateCard(
-      'card-families',
-      'Bird Clans',
-      'Ducks, raptors, shorebirds, and more grouped from your species names.',
-      familyBars
-    )}
-
-    ${templateCard(
-      'card-rare',
-      'Rarity Radar',
-      'A personal rarity is a species that appears on very few of your lifetime checklists.',
-      rareBirdHtml
-    )}
-
-    ${templateCard(
-      'card-social',
-      'Flock Mode',
-      `${formatNumber(
-        wrapped.sharedBirding.sharedChecklistCount
-      )} checklists were shared with other observers in ${wrapped.selectedYear}.`,
-      `<div class="stat-grid"><div><span>Average group size</span><b>${formatNumber(
-        wrapped.sharedBirding.averageGroupSize,
-        1
-      )}</b></div><div><span>Most shared with</span><b>${
-        wrapped.sharedBirding.topCollaborator
-          ? `${wrapped.sharedBirding.topCollaborator.name} (${wrapped.sharedBirding.topCollaborator.sharedLists})`
-          : 'Unknown in export'
-      }</b></div></div><p class="muted small">${wrapped.sharedBirding.note}</p>`
-    )}
-
-    ${templateCard(
-      'card-lifetime',
-      'Year vs Lifetime',
-      `${wrapped.selectedYear} compared with all years in your export archive.`,
-      lifetimeDelta
-    )}
-  `;
-
-  wireScrollCards();
+    if (CountUpCtor) {
+      const counter = new CountUpCtor(node, value, {
+        duration: 1.4,
+        decimalPlaces: decimals,
+        separator: ',',
+        useEasing: true
+      });
+      if (!counter.error) counter.start();
+      else node.textContent = formatNumber(value, decimals);
+    } else {
+      node.textContent = formatNumber(value, decimals);
+    }
+    node.dataset.animated = '1';
+  });
 }
 
-function refreshWrapped() {
-  if (!state.rows.length) {
-    return;
+function animateActiveSlideCounts() {
+  if (!state.swiper) return;
+  const active = state.swiper.slides[state.swiper.activeIndex];
+  if (active) animateCountups(active);
+}
+
+/* ===== Progress + counter ===== */
+function updateProgress() {
+  if (!state.swiper || !state.totalSlides) return;
+  const idx = state.swiper.activeIndex;
+  const pct = ((idx + 1) / state.totalSlides) * 100;
+  dom.progressFill.style.width = `${pct}%`;
+  dom.slideCounter.textContent = `${idx + 1} / ${state.totalSlides}`;
+}
+
+/* ===== Swiper ===== */
+function ensureSwiper() {
+  if (!window.Swiper) return;
+
+  if (!state.swiper) {
+    state.swiper = new window.Swiper('#wrappedSwiper', {
+      direction: 'horizontal',
+      slidesPerView: 1,
+      spaceBetween: 0,
+      speed: 550,
+      grabCursor: true,
+      effect: 'creative',
+      creativeEffect: {
+        prev: { translate: ['-20%', 0, -1], opacity: 0 },
+        next: { translate: ['100%', 0, 0], opacity: 1 }
+      },
+      navigation: {
+        nextEl: '.swiper-button-next',
+        prevEl: '.swiper-button-prev'
+      },
+      keyboard: { enabled: true }
+    });
+
+    state.swiper.on('slideChangeTransitionEnd', () => {
+      animateActiveSlideCounts();
+      updateProgress();
+    });
+
+    state.swiper.on('slideChange', () => {
+      updateProgress();
+    });
+  } else {
+    state.swiper.update();
+    state.swiper.slideTo(0, 0);
   }
+
+  animateActiveSlideCounts();
+  updateProgress();
+}
+
+/* ===== Render wrapped data ===== */
+function renderWrapped(wrapped) {
+  const topState = wrapped.topStates[0];
+  const topCountry = wrapped.topCountries[0];
+  const topFamily = wrapped.familyBuckets[0];
+  const topMonth = wrapped.monthly.slice().sort((a, b) => b.species - a.species)[0];
+  const yr = wrapped.selectedYear;
+
+  const slides = [
+    countSlide({
+      index: 0,
+      kicker: `${yr} Season`,
+      title: 'The Flock You Found',
+      value: wrapped.totals.species,
+      sub: 'unique species crossed your path'
+    }),
+    countSlide({
+      index: 1,
+      kicker: 'Field Notes',
+      title: 'Lists Submitted',
+      value: wrapped.totals.checklists,
+      sub: 'checklists filed from the field'
+    }),
+    countSlide({
+      index: 2,
+      kicker: 'Every Feather Counted',
+      title: 'Wings Tallied',
+      value: wrapped.totals.individuals,
+      sub: 'individual birds logged'
+    }),
+    countSlide({
+      index: 3,
+      kicker: 'On the Move',
+      title: 'Trail Miles',
+      value: wrapped.totals.distanceKm,
+      decimals: 1,
+      unit: 'km',
+      sub: 'distance covered on checklists'
+    }),
+    countSlide({
+      index: 4,
+      kicker: 'Dedication',
+      title: 'Longest Streak',
+      value: wrapped.streak.length,
+      unit: 'days',
+      sub: wrapped.streak.length > 0
+        ? `${wrapped.streak.startDateLabel} \u2192 ${wrapped.streak.endDateLabel}`
+        : 'No streak recorded'
+    }),
+    countSlide({
+      index: 5,
+      kicker: 'Golden Hour',
+      title: 'Best Birding Day',
+      value: wrapped.bestBirdDay.species,
+      unit: 'species',
+      sub: wrapped.bestBirdDay.dateLabel || 'No date recorded'
+    }),
+    textSlide({
+      index: 6,
+      kicker: 'Your Happy Place',
+      title: 'Most-Visited Spot',
+      value: wrapped.mostFrequentLocation ? wrapped.mostFrequentLocation.location : 'N/A',
+      sub: wrapped.mostFrequentLocation
+        ? `${formatNumber(wrapped.mostFrequentLocation.checklists)} checklists there`
+        : ''
+    }),
+    textSlide({
+      index: 7,
+      kicker: 'Home Turf',
+      title: 'Top State',
+      value: topState ? topState.stateProvince : 'N/A',
+      sub: topState ? `${formatNumber(topState.checklists)} checklists` : ''
+    }),
+    textSlide({
+      index: 8,
+      kicker: 'Passport Stamps',
+      title: 'Top Country',
+      value: topCountry ? topCountry.countryName : 'N/A',
+      sub: topCountry ? `${formatNumber(topCountry.checklists)} checklists` : ''
+    }),
+    textSlide({
+      index: 9,
+      kicker: 'Migration Calendar',
+      title: 'Peak Month',
+      value: topMonth ? topMonth.month : 'N/A',
+      sub: topMonth ? `${formatNumber(topMonth.species)} species spotted` : '',
+      extra: monthlyChartHtml(wrapped.monthly)
+    }),
+    textSlide({
+      index: 10,
+      kicker: 'Family Reunion',
+      title: 'Favourite Bird Clan',
+      value: topFamily ? topFamily.group : 'N/A',
+      sub: topFamily ? `${formatNumber(topFamily.species)} species in this group` : ''
+    }),
+    textSlide({
+      index: 11,
+      kicker: 'Rare Find',
+      title: 'Your Rarest Sighting',
+      value: wrapped.rarestSpecies ? wrapped.rarestSpecies.commonName : 'N/A',
+      sub: wrapped.rarestSpecies
+        ? `Only on ${formatNumber(wrapped.rarestSpecies.lifetimeChecklists)} of your lifetime checklists`
+        : ''
+    }),
+    textSlide({
+      index: 12,
+      kicker: 'Birding Buddy',
+      title: 'Most Shared With',
+      value: wrapped.sharedBirding.topCollaborator
+        ? wrapped.sharedBirding.topCollaborator.name
+        : 'Solo explorer',
+      sub: wrapped.sharedBirding.topCollaborator
+        ? `${formatNumber(wrapped.sharedBirding.topCollaborator.sharedLists)} shared adventures`
+        : `${formatNumber(wrapped.sharedBirding.sharedChecklistCount)} shared checklists`
+    }),
+    countSlide({
+      index: 13,
+      kicker: 'The Big Picture',
+      title: 'Year vs Lifetime',
+      value: wrapped.comparisons.checklistShare,
+      decimals: 1,
+      unit: '%',
+      sub: `of your all-time checklists came from ${yr}`
+    }),
+    textSlide({
+      index: 14,
+      kicker: 'Stomping Grounds',
+      title: 'Top 3 States',
+      value: '',
+      list: wrapped.topStates
+        .slice(0, 3)
+        .map(item => `${item.stateProvince} \u2014 ${formatNumber(item.checklists)} checklists`)
+    }),
+    countSlide({
+      index: 15,
+      kicker: 'Daily Rhythm',
+      title: 'Avg Birds Per Day',
+      value: wrapped.totals.avgBirdsPerDay,
+      decimals: 1,
+      sub: `across ${formatNumber(wrapped.totals.birdDays)} active birding days`
+    })
+  ];
+
+  state.totalSlides = slides.length;
+  dom.story.innerHTML = slides.join('');
+  ensureSwiper();
+}
+
+/* ===== Refresh data ===== */
+function refreshWrapped() {
+  if (!state.rows.length) return;
 
   const wrapped = computeWrapped(state.rows, {
     selectedYear: state.selectedYear
   });
+
   state.wrapped = wrapped;
   state.selectedYear = wrapped.selectedYear;
 
@@ -267,12 +358,11 @@ function refreshWrapped() {
   renderWrapped(wrapped);
 
   setStatus(
-    `Loaded ${formatNumber(wrapped.observations.length)} observations and ${formatNumber(
-      wrapped.totals.checklists
-    )} checklists for ${wrapped.selectedYear}.`
+    `${wrapped.selectedYear}: ${formatNumber(wrapped.totals.species)} species, ${formatNumber(wrapped.totals.checklists)} checklists`
   );
 }
 
+/* ===== File I/O ===== */
 async function readFile(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -285,50 +375,200 @@ async function readFile(file) {
 async function loadCsvText(csvText, sourceLabel) {
   try {
     const rows = parseCsv(csvText);
-    if (!rows.length) {
-      throw new Error('CSV appears to be empty.');
-    }
+    if (!rows.length) throw new Error('CSV appears empty.');
     state.rows = rows;
     state.selectedYear = null;
     refreshWrapped();
-    setStatus(
-      `${sourceLabel}: ${formatNumber(state.wrapped.observations.length)} observations, ${formatNumber(
-        state.wrapped.totals.checklists
-      )} checklists in ${state.wrapped.selectedYear}.`
-    );
+    setStatus(`${sourceLabel} loaded`);
   } catch (error) {
-    setStatus(`Failed to parse CSV: ${error.message}`, true);
+    setStatus(`CSV parse failed: ${error.message}`, true);
   }
 }
 
 async function loadSampleCsv() {
-  setStatus('Loading sample CSV...');
+  setStatus('Loading demo data\u2026');
   try {
     const response = await fetch('./MyEBirdData.csv');
-    if (!response.ok) {
-      throw new Error('Sample CSV not found in project root.');
-    }
+    if (!response.ok) throw new Error('Sample CSV not found.');
     const csvText = await response.text();
-    await loadCsvText(csvText, 'Sample file');
+    await loadCsvText(csvText, 'Demo data');
   } catch (error) {
     setStatus(error.message, true);
   }
 }
 
+/* ===== Audio ===== */
+function startAmbientAudio() {
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  if (!AudioCtx) { setStatus('WebAudio not supported.', true); return; }
+
+  if (!state.audioContext) state.audioContext = new AudioCtx();
+  const context = state.audioContext;
+  if (context.state === 'suspended') context.resume();
+
+  const master = context.createGain();
+  master.gain.value = 0.022;
+  master.connect(context.destination);
+
+  const freqs = [220, 293.66, 329.63, 440];
+  state.oscillatorNodes = freqs.map((freq, index) => {
+    const osc = context.createOscillator();
+    const gain = context.createGain();
+    osc.type = index % 2 === 0 ? 'sine' : 'triangle';
+    osc.frequency.value = freq;
+    gain.gain.value = 0.018;
+    osc.connect(gain);
+    gain.connect(master);
+
+    const lfo = context.createOscillator();
+    const lfoGain = context.createGain();
+    lfo.frequency.value = 0.09 + index * 0.05;
+    lfoGain.gain.value = 8 + index * 3;
+    lfo.connect(lfoGain);
+    lfoGain.connect(osc.frequency);
+    lfo.start();
+    osc.start();
+
+    return { osc, gain, lfo, lfoGain };
+  });
+}
+
+function stopAmbientAudio() {
+  state.oscillatorNodes.forEach((node) => {
+    node.osc.stop(); node.lfo.stop();
+    node.osc.disconnect(); node.gain.disconnect();
+    node.lfo.disconnect(); node.lfoGain.disconnect();
+  });
+  state.oscillatorNodes = [];
+}
+
+/* ===== eBird API ===== */
+async function fetchEbirdRegionSpecies() {
+  const apiKey = dom.apiKeyInput.value.trim();
+  const region = dom.apiRegionInput.value.trim().toUpperCase();
+
+  if (!apiKey || !region) {
+    dom.apiResult.textContent = 'Provide API key + region.';
+    return;
+  }
+  dom.apiResult.textContent = 'Fetching\u2026';
+
+  try {
+    const response = await fetch(
+      `https://api.ebird.org/v2/product/spplist/${encodeURIComponent(region)}`,
+      { headers: { 'X-eBirdApiToken': apiKey } }
+    );
+    if (!response.ok) throw new Error(`API failed (${response.status}).`);
+    const speciesCodes = await response.json();
+    dom.apiResult.textContent = `${region}: ${formatNumber(speciesCodes.length)} species codes`;
+  } catch (error) {
+    dom.apiResult.textContent = error.message;
+  }
+}
+
+/* ===== Particle System (feather-like dots) ===== */
+function initParticles() {
+  const canvas = dom.canvas;
+  const ctx = canvas.getContext('2d');
+  let w, h;
+
+  function resize() {
+    w = canvas.width = window.innerWidth;
+    h = canvas.height = window.innerHeight;
+  }
+  resize();
+  window.addEventListener('resize', resize);
+
+  const colors = [
+    'rgba(110,231,183,0.4)',
+    'rgba(59,130,246,0.3)',
+    'rgba(245,158,11,0.25)',
+    'rgba(236,72,153,0.2)',
+    'rgba(167,139,250,0.3)'
+  ];
+
+  const count = Math.min(60, Math.floor(window.innerWidth / 18));
+  const particles = [];
+
+  for (let i = 0; i < count; i++) {
+    particles.push({
+      x: Math.random() * w,
+      y: Math.random() * h,
+      r: Math.random() * 2.5 + 0.8,
+      vx: (Math.random() - 0.5) * 0.3,
+      vy: -Math.random() * 0.4 - 0.1,
+      color: colors[Math.floor(Math.random() * colors.length)],
+      wobble: Math.random() * Math.PI * 2,
+      wobbleSpeed: Math.random() * 0.02 + 0.005
+    });
+  }
+
+  function animate() {
+    ctx.clearRect(0, 0, w, h);
+    for (const p of particles) {
+      p.wobble += p.wobbleSpeed;
+      p.x += p.vx + Math.sin(p.wobble) * 0.3;
+      p.y += p.vy;
+
+      if (p.y < -10) { p.y = h + 10; p.x = Math.random() * w; }
+      if (p.x < -10) p.x = w + 10;
+      if (p.x > w + 10) p.x = -10;
+
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+      ctx.fillStyle = p.color;
+      ctx.fill();
+    }
+    state.animationFrame = requestAnimationFrame(animate);
+  }
+  animate();
+}
+
+/* ===== Flying bird flock ===== */
+function initBirdFlock() {
+  const birdSvg = `<svg viewBox="0 0 80 40" fill="currentColor" width="100%" height="100%"><path d="M0 20 Q20 0 40 20 Q60 0 80 20 Q60 10 40 20 Q20 10 0 20Z"/></svg>`;
+  const flock = dom.birdFlock;
+  const birdCount = 6;
+
+  for (let i = 0; i < birdCount; i++) {
+    const div = document.createElement('div');
+    div.className = 'flock-bird';
+    div.innerHTML = birdSvg;
+    div.style.top = `${10 + Math.random() * 60}%`;
+    div.style.left = '-60px';
+    div.style.width = `${20 + Math.random() * 25}px`;
+    div.style.animationDuration = `${18 + Math.random() * 25}s`;
+    div.style.animationDelay = `${Math.random() * 15}s`;
+    const hues = ['#6ee7b7', '#3b82f6', '#f59e0b', '#ec4899', '#a78bfa', '#38bdf8'];
+    div.style.color = hues[i % hues.length];
+    flock.appendChild(div);
+  }
+}
+
+/* ===== GSAP entrance ===== */
+function initGsapAnimations() {
+  if (!window.gsap) return;
+  const tl = window.gsap.timeline({ defaults: { ease: 'power3.out' } });
+  tl.from('.landing-icon', { scale: 0.5, opacity: 0, duration: 0.8, delay: 0.2 })
+    .from('.landing-eyebrow', { y: 20, opacity: 0, duration: 0.5 }, '-=0.4')
+    .from('.landing-title', { y: 30, opacity: 0, duration: 0.6 }, '-=0.3')
+    .from('.landing-sub', { y: 20, opacity: 0, duration: 0.5 }, '-=0.3')
+    .from('.landing-controls', { y: 20, opacity: 0, duration: 0.5 }, '-=0.2')
+    .from('.landing-year-row', { y: 15, opacity: 0, duration: 0.4 }, '-=0.2')
+    .from('.landing-status', { opacity: 0, duration: 0.4 }, '-=0.1');
+}
+
+/* ===== Wire inputs ===== */
 function wireInputs() {
   dom.fileInput.addEventListener('change', async (event) => {
     const file = event.target.files && event.target.files[0];
-    if (!file) {
-      return;
-    }
-    setStatus(`Parsing ${file.name}...`);
+    if (!file) return;
+    setStatus(`Parsing ${file.name}\u2026`);
     const text = await readFile(file);
     await loadCsvText(text, file.name);
   });
 
-  dom.loadSampleBtn.addEventListener('click', () => {
-    loadSampleCsv();
-  });
+  dom.loadSampleBtn.addEventListener('click', () => loadSampleCsv());
 
   dom.yearSelect.addEventListener('change', () => {
     const year = Number.parseInt(dom.yearSelect.value, 10);
@@ -339,13 +579,17 @@ function wireInputs() {
   dom.audioToggle.addEventListener('click', () => {
     if (!state.audioStarted) {
       startAmbientAudio();
-      dom.audioToggle.textContent = 'Mute Ambient';
+      dom.audioToggle.classList.add('active');
       state.audioStarted = true;
-      return;
+    } else {
+      stopAmbientAudio();
+      dom.audioToggle.classList.remove('active');
+      state.audioStarted = false;
     }
-    stopAmbientAudio();
-    dom.audioToggle.textContent = 'Play Ambient';
-    state.audioStarted = false;
+  });
+
+  dom.apiToggleBtn.addEventListener('click', () => {
+    dom.apiPanel.classList.toggle('open');
   });
 
   dom.apiFetchBtn.addEventListener('click', async () => {
@@ -353,143 +597,12 @@ function wireInputs() {
   });
 }
 
-function wireScrollCards() {
-  const cards = Array.from(document.querySelectorAll('.story-card'));
-
-  if (state.scrollObserver) {
-    state.scrollObserver.disconnect();
-  }
-
-  state.scrollObserver = new IntersectionObserver(
-    (entries) => {
-      entries.forEach((entry) => {
-        if (entry.isIntersecting) {
-          entry.target.classList.add('active');
-        }
-      });
-    },
-    {
-      threshold: 0.45
-    }
-  );
-
-  cards.forEach((card) => state.scrollObserver.observe(card));
-}
-
-function animateBirdfield() {
-  const birdNodes = Array.from(dom.birdfield.querySelectorAll('.bird'));
-
-  function frame() {
-    const scrollMax = document.body.scrollHeight - window.innerHeight;
-    const progress = scrollMax > 0 ? window.scrollY / scrollMax : 0;
-    dom.progressBar.style.transform = `scaleX(${Math.min(1, Math.max(0, progress))})`;
-
-    birdNodes.forEach((node, index) => {
-      const speed = Number.parseFloat(node.dataset.speed || '1');
-      const wobble = Math.sin(progress * Math.PI * 4 + index) * 8;
-      node.style.transform = `translate3d(${wobble}px, ${-(progress * 140 * speed)}px, 0) rotate(${wobble * 0.3}deg)`;
-      node.style.opacity = `${0.15 + Math.abs(Math.sin(progress * 3 + index)) * 0.5}`;
-    });
-
-    window.requestAnimationFrame(frame);
-  }
-
-  window.requestAnimationFrame(frame);
-}
-
-function startAmbientAudio() {
-  const AudioCtx = window.AudioContext || window.webkitAudioContext;
-  if (!AudioCtx) {
-    setStatus('WebAudio not supported on this browser.', true);
-    return;
-  }
-
-  if (!state.audioContext) {
-    state.audioContext = new AudioCtx();
-  }
-
-  const context = state.audioContext;
-  if (context.state === 'suspended') {
-    context.resume();
-  }
-
-  const master = context.createGain();
-  master.gain.value = 0.025;
-  master.connect(context.destination);
-
-  const freqs = [220, 293.66, 329.63, 440];
-  state.oscillatorNodes = freqs.map((freq, idx) => {
-    const osc = context.createOscillator();
-    const gain = context.createGain();
-    osc.type = idx % 2 === 0 ? 'sine' : 'triangle';
-    osc.frequency.value = freq;
-    gain.gain.value = 0.02;
-    osc.connect(gain);
-    gain.connect(master);
-
-    const lfo = context.createOscillator();
-    const lfoGain = context.createGain();
-    lfo.frequency.value = 0.08 + idx * 0.04;
-    lfoGain.gain.value = 8 + idx * 4;
-    lfo.connect(lfoGain);
-    lfoGain.connect(osc.frequency);
-
-    lfo.start();
-    osc.start();
-
-    return { osc, gain, lfo, lfoGain };
-  });
-}
-
-function stopAmbientAudio() {
-  state.oscillatorNodes.forEach((node) => {
-    node.osc.stop();
-    node.lfo.stop();
-    node.osc.disconnect();
-    node.gain.disconnect();
-    node.lfo.disconnect();
-    node.lfoGain.disconnect();
-  });
-  state.oscillatorNodes = [];
-}
-
-async function fetchEbirdRegionSpecies() {
-  const apiKey = dom.apiKeyInput.value.trim();
-  const region = dom.apiRegionInput.value.trim().toUpperCase();
-
-  if (!apiKey || !region) {
-    dom.apiResult.textContent = 'Provide both API key and region code (e.g. US-TX).';
-    return;
-  }
-
-  dom.apiResult.textContent = 'Fetching eBird region species list...';
-
-  try {
-    const response = await fetch(
-      `https://api.ebird.org/v2/product/spplist/${encodeURIComponent(region)}`,
-      {
-        headers: {
-          'X-eBirdApiToken': apiKey
-        }
-      }
-    );
-
-    if (!response.ok) {
-      throw new Error(`eBird API request failed (${response.status}).`);
-    }
-
-    const speciesCodes = await response.json();
-    dom.apiResult.textContent = `Region ${region} has ${formatNumber(
-      speciesCodes.length
-    )} species codes in eBird's list.`;
-  } catch (error) {
-    dom.apiResult.textContent = error.message;
-  }
-}
-
+/* ===== Init ===== */
 function init() {
   wireInputs();
-  animateBirdfield();
+  initParticles();
+  initBirdFlock();
+  initGsapAnimations();
   loadSampleCsv();
 }
 

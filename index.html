@@ -3,75 +3,125 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>eBird Wrapped Lite</title>
+    <title>eBird Wrapped</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;700;800&family=Space+Grotesk:wght@400;500;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;700;800;900&family=Space+Grotesk:wght@400;500;700&family=Playfair+Display:ital,wght@0,700;1,700&display=swap"
       rel="stylesheet"
+    />
+    <link
+      rel="stylesheet"
+      href="https://cdn.jsdelivr.net/npm/swiper@11/swiper-bundle.min.css"
     />
     <link rel="stylesheet" href="./styles.css" />
   </head>
   <body>
-    <div class="progress-shell"><div id="scrollProgress"></div></div>
+    <!-- Floating particle canvas -->
+    <canvas id="particleCanvas"></canvas>
 
-    <div class="birdfield" id="birdfield" aria-hidden="true">
-      <span class="bird" data-speed="1.1">🕊️</span>
-      <span class="bird" data-speed="0.9">🦆</span>
-      <span class="bird" data-speed="1.3">🦅</span>
-      <span class="bird" data-speed="0.8">🐦</span>
-      <span class="bird" data-speed="1.05">🪶</span>
-      <span class="bird" data-speed="0.95">🕊️</span>
-      <span class="bird" data-speed="1.2">🦉</span>
+    <!-- Floating bird silhouettes (decorative) -->
+    <div class="bird-flock" aria-hidden="true" id="birdFlock"></div>
+
+    <!-- Progress bar at top -->
+    <div class="progress-track">
+      <div class="progress-fill" id="progressFill"></div>
     </div>
 
-    <header class="hero">
-      <p class="eyebrow">eBird Wrapped Lite</p>
-      <h1>Turn your birding logs into a scroll story.</h1>
-      <p>
-        Upload your eBird export CSV, choose a year, and explore migration pulses,
-        streaks, rarity, geography, and lifetime comparisons.
-      </p>
-      <div class="controls">
-        <label class="upload-btn">
-          <input id="csvInput" type="file" accept=".csv,text/csv" />
-          Upload CSV
-        </label>
-        <button id="loadSampleBtn" type="button">Load Demo CSV</button>
-        <button id="audioToggle" type="button">Play Ambient</button>
+    <!-- Landing / Hero screen -->
+    <section class="landing" id="landing">
+      <div class="landing-bg-birds" aria-hidden="true">
+        <svg class="landing-bird lb-1" viewBox="0 0 80 40" fill="currentColor"><path d="M0 20 Q20 0 40 20 Q60 0 80 20 Q60 10 40 20 Q20 10 0 20Z"/></svg>
+        <svg class="landing-bird lb-2" viewBox="0 0 80 40" fill="currentColor"><path d="M0 20 Q20 0 40 20 Q60 0 80 20 Q60 10 40 20 Q20 10 0 20Z"/></svg>
+        <svg class="landing-bird lb-3" viewBox="0 0 80 40" fill="currentColor"><path d="M0 20 Q20 0 40 20 Q60 0 80 20 Q60 10 40 20 Q20 10 0 20Z"/></svg>
+        <svg class="landing-bird lb-4" viewBox="0 0 80 40" fill="currentColor"><path d="M0 20 Q20 0 40 20 Q60 0 80 20 Q60 10 40 20 Q20 10 0 20Z"/></svg>
+        <svg class="landing-bird lb-5" viewBox="0 0 80 40" fill="currentColor"><path d="M0 20 Q20 0 40 20 Q60 0 80 20 Q60 10 40 20 Q20 10 0 20Z"/></svg>
       </div>
 
-      <div class="select-row">
-        <label for="yearSelect">Year</label>
-        <select id="yearSelect"></select>
+      <div class="landing-content">
+        <div class="landing-icon">
+          <svg viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <circle cx="50" cy="50" r="48" stroke="url(#grd1)" stroke-width="2" opacity="0.3"/>
+            <path d="M30 65 Q35 30 55 35 Q70 38 72 50 Q74 60 65 65 Q58 68 50 62 Q42 56 38 60 Q34 64 30 65Z" fill="url(#grd1)"/>
+            <circle cx="62" cy="46" r="2.5" fill="#1a1a2e"/>
+            <path d="M72 50 L82 47 L78 52Z" fill="url(#grd2)"/>
+            <defs>
+              <linearGradient id="grd1" x1="0" y1="0" x2="100" y2="100">
+                <stop offset="0%" stop-color="#6ee7b7"/>
+                <stop offset="100%" stop-color="#3b82f6"/>
+              </linearGradient>
+              <linearGradient id="grd2" x1="0" y1="0" x2="100" y2="100">
+                <stop offset="0%" stop-color="#f59e0b"/>
+                <stop offset="100%" stop-color="#ef4444"/>
+              </linearGradient>
+            </defs>
+          </svg>
+        </div>
+
+        <p class="landing-eyebrow">eBird Wrapped</p>
+        <h1 class="landing-title">Your Year<br/><em>in Birds</em></h1>
+        <p class="landing-sub">A story of every wing, every trail, every dawn chorus.</p>
+
+        <div class="landing-controls">
+          <label class="btn btn-primary btn-upload">
+            <input id="csvInput" type="file" accept=".csv,text/csv" />
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            Upload Your CSV
+          </label>
+          <button id="loadSampleBtn" class="btn btn-ghost" type="button">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+            Load Demo
+          </button>
+        </div>
+
+        <div class="landing-year-row">
+          <label for="yearSelect">Season</label>
+          <select id="yearSelect"></select>
+          <button id="audioToggle" class="btn btn-icon" type="button" title="Toggle ambient sounds">
+            <svg id="audioIcon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+          </button>
+        </div>
+
+        <p class="landing-status" id="status">Preparing your data&hellip;</p>
+      </div>
+    </section>
+
+    <!-- Story slides -->
+    <main class="story-root" id="storyMain">
+      <div class="swiper wrapped-swiper" id="wrappedSwiper">
+        <div class="swiper-wrapper" id="storyRoot"></div>
+        <div class="swiper-button-prev"></div>
+        <div class="swiper-button-next"></div>
       </div>
 
-      <p class="status" id="status">Initializing...</p>
-    </header>
+      <!-- Slide counter -->
+      <div class="slide-counter" id="slideCounter">1 / 15</div>
+    </main>
 
-    <main class="story-root" id="storyRoot"></main>
-
-    <section class="api-panel">
-      <h2>Optional eBird API Enrichment</h2>
-      <p>
-        CSV mode is fully supported for this demo. Add an API key to test live eBird
-        region integration.
-      </p>
-      <div class="api-form">
-        <input id="ebirdApiKey" type="password" placeholder="eBird API key" />
-        <input id="ebirdRegion" type="text" placeholder="Region (e.g. US-TX)" />
-        <button id="apiFetchBtn" type="button">Fetch Region Species Count</button>
+    <!-- API panel (collapsible) -->
+    <section class="api-panel" id="apiPanel">
+      <button class="api-toggle" id="apiToggleBtn" type="button">
+        <span>Advanced: eBird API</span>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+      </button>
+      <div class="api-body" id="apiBody">
+        <p class="api-note">CSV mode is fully supported. API is optional for extra region data.</p>
+        <div class="api-form">
+          <input id="ebirdApiKey" type="password" placeholder="eBird API key" />
+          <input id="ebirdRegion" type="text" placeholder="Region code (e.g. US-TX)" />
+          <button id="apiFetchBtn" class="btn btn-primary btn-sm" type="button">Fetch</button>
+        </div>
+        <p class="api-result" id="apiResult"></p>
       </div>
-      <p class="status" id="apiResult">No API call yet.</p>
     </section>
 
     <footer class="footer">
-      <p>
-        Audio is generated procedurally in-app (no copyrighted track files). Designed
-        for mobile-first deployment on Vercel.
-      </p>
+      <p>Crafted with birdsong &amp; data &mdash; Swiper &middot; CountUp.js &middot; GSAP</p>
     </footer>
 
+    <script src="https://cdn.jsdelivr.net/npm/swiper@11/swiper-bundle.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/countup.js@2.8.0/dist/countUp.umd.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script>
     <script type="module" src="./app.js"></script>
   </body>
 </html>
